@@ -5,10 +5,19 @@
  * COPYRIGHT:   Copyright 2026 LiberNT
  */
 
+/* The mirrored winsock2.h declares u_long, fd_set and select, and the host C library declares them
+ * too: its u_long is 64 bits where the mirror's is 32. The host's step aside while the host headers
+ * are read, so rpc_transport.c compiles against the mirrored declarations alone */
+#define u_long rpcrt4_u_long
+#define fd_set rpcrt4_fd_set
+#define select rpcrt4_select
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#undef u_long
+#undef fd_set
+#undef select
 
 /* The host C library has its own timeval, a swprintf that takes a size and no stricmp */
 #define timeval rpcrt4_timeval
