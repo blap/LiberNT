@@ -10,6 +10,8 @@
 
 PKPRCB KiProcessorBlock[KE_MAXIMUM_PROCESSORS];
 BOOLEAN SmpDbgEnabled;
+/* No kernel logger is active, so KiRetireDpcList traces neither the DPC nor the interrupt */
+volatile LONG EtwpKernelLoggerId;
 ULONG NTAPI KiLegacyProcessorNumber(ULONG Number) { return Number; }
 VOID SmpDbgRemoteDpc(ULONG Target, ULONG Source) { (void)Target; (void)Source; }
 
