@@ -53,11 +53,11 @@ typedef struct { BANK_ID BankId; PPIN_NUMBER PinNumberTable; USHORT PinCount; GP
                  UCHAR PullConfiguration; USHORT DebounceTimeout; USHORT DriveStrength; } GPIO_CONNECT_IO_PINS_PARAMETERS;
 typedef struct { BANK_ID BankId; PPIN_NUMBER PinNumberTable; ULONG PinCount; GPIO_CONNECT_IO_PINS_MODE DisconnectMode;
                  struct { ULONG PreserveConfiguration : 1; } DisconnectFlags; } GPIO_DISCONNECT_IO_PINS_PARAMETERS;
-typedef struct { BANK_ID BankId; PULONG64 PinValues; struct { ULONG WriteConfiguredPins : 1; } Flags; } GPIO_READ_PINS_MASK_PARAMETERS;
-typedef struct { BANK_ID BankId; ULONG64 SetMask; ULONG64 ClearMask; } GPIO_WRITE_PINS_MASK_PARAMETERS;
 typedef struct { BANK_ID BankId; PPIN_NUMBER PinNumberTable; ULONG PinCount; PVOID Buffer;
                  struct { ULONG WriteConfiguredPins : 1; } Flags; } GPIO_READ_PINS_PARAMETERS;
 typedef struct { BANK_ID BankId; PPIN_NUMBER PinNumberTable; ULONG PinCount; PVOID Buffer; } GPIO_WRITE_PINS_PARAMETERS;
+typedef struct { BANK_ID BankId; PULONG64 PinValues; struct { ULONG WriteConfiguredPins : 1; } Flags; } GPIO_READ_PINS_MASK_PARAMETERS;
+typedef struct { BANK_ID BankId; ULONG64 SetMask; ULONG64 ClearMask; } GPIO_WRITE_PINS_MASK_PARAMETERS;
 typedef struct { ULONG PropertiesLength; UCHAR ConnectionProperties[1]; } RH_QUERY_CONNECTION_PROPERTIES_OUTPUT_BUFFER,
     *PRH_QUERY_CONNECTION_PROPERTIES_OUTPUT_BUFFER;
 typedef NTSTATUS ACPI_GPIO_REGION_ACCESS(PVOID, BOOLEAN, const UCHAR *, ULONG, ULONG, ULONG, PULONG64);
@@ -67,10 +67,10 @@ typedef struct
 {
     NTSTATUS (*CLIENT_ConnectIoPins)(PVOID, GPIO_CONNECT_IO_PINS_PARAMETERS *);
     NTSTATUS (*CLIENT_DisconnectIoPins)(PVOID, GPIO_DISCONNECT_IO_PINS_PARAMETERS *);
-    NTSTATUS (*CLIENT_ReadGpioPinsUsingMask)(PVOID, GPIO_READ_PINS_MASK_PARAMETERS *);
-    NTSTATUS (*CLIENT_WriteGpioPinsUsingMask)(PVOID, GPIO_WRITE_PINS_MASK_PARAMETERS *);
-    NTSTATUS (*CLIENT_ReadGpioPins)(PVOID, GPIO_READ_PINS_PARAMETERS *);
-    NTSTATUS (*CLIENT_WriteGpioPins)(PVOID, GPIO_WRITE_PINS_PARAMETERS *);
+    union { NTSTATUS (*CLIENT_ReadGpioPins)(PVOID, GPIO_READ_PINS_PARAMETERS *);
+            NTSTATUS (*CLIENT_ReadGpioPinsUsingMask)(PVOID, GPIO_READ_PINS_MASK_PARAMETERS *); };
+    union { NTSTATUS (*CLIENT_WriteGpioPins)(PVOID, GPIO_WRITE_PINS_PARAMETERS *);
+            NTSTATUS (*CLIENT_WriteGpioPinsUsingMask)(PVOID, GPIO_WRITE_PINS_MASK_PARAMETERS *); };
 } GPIO_CLIENT_REGISTRATION_PACKET;
 
 #define GPIOCLX_MAX_CONNECTION_PINS 64
@@ -245,11 +245,15 @@ int main(void)
     const ULONG PrmuLength = GpioIo(Prmu, PrmuPins, 1, 0);
     const ULONG Prs1Length = GpioIo(Prs1, Prs1Pins, 2, 0);
     const ULONG InputLength = GpioIo(Input, InputPins, 1, 1);
-    static GPIO_CLIENT_REGISTRATION_PACKET Packet = { ConnectIoPins, DisconnectIoPins, ReadPins, WritePins, ReadPinTable, WritePinTable };
+    static GPIO_CLIENT_REGISTRATION_PACKET Packet;
     static struct { PVOID Context; } Controller;
     GPIOCLX_DEVICE_CONTEXT Device;
     ULONG64 Value;
 
+    Packet.CLIENT_ConnectIoPins = ConnectIoPins;
+    Packet.CLIENT_DisconnectIoPins = DisconnectIoPins;
+    Packet.CLIENT_ReadGpioPinsUsingMask = ReadPins;
+    Packet.CLIENT_WriteGpioPinsUsingMask = WritePins;
     memset(&Device, 0, sizeof(Device));
     Device.Packet = &Packet;
     Device.Controller = (void *)&Controller;
