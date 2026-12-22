@@ -42,7 +42,11 @@ typedef LONG NTSTATUS;
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000)
 #define STATUS_TIMEOUT ((NTSTATUS)0x00000102)
 
+/* Bug check code from sdk/include/libernt/mc/bugcodes.mc (MessageId=0x152) */
+#define INVALID_PUSH_LOCK_FLAGS 0x152
+
 #define APC_LEVEL 1
+#define DISPATCH_LEVEL 2
 #define KernelMode 0
 #define WrPushLock 28
 #define SynchronizationEvent 1
@@ -113,6 +117,25 @@ extern ULONG KeNumberProcessors;
 static inline KIRQL KeGetCurrentIrql(void)
 {
     return 0;
+}
+
+/* Host stand-in for the kernel bug check: report it and stop, as hostwdk/hostrt.c does */
+static inline void NTAPI KeBugCheckEx(ULONG BugCheckCode, ULONG_PTR Parameter1, ULONG_PTR Parameter2, ULONG_PTR Parameter3, ULONG_PTR Parameter4)
+{
+    (void)Parameter1;
+    (void)Parameter2;
+    (void)Parameter3;
+    (void)Parameter4;
+    fprintf(stderr, "bug check 0x%x\n", BugCheckCode);
+    abort();
+}
+
+/* Stands in for the FORCEINLINE KeMemoryBarrier in sdk/include/xdk/amd64/ke.h:57, which pairs
+   FastFence() with an lfence acquire. The sequential fence hostwdk maps __faststorefence to is
+   stronger, so it never under-syncs in a test */
+static inline void KeMemoryBarrier(void)
+{
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
 }
 
 static inline void HostWaitableInit(HOST_WAITABLE *Waitable)
@@ -240,4 +263,18 @@ static inline void ExReleasePushLockExclusive(PEX_PUSH_LOCK PushLock)
     ASSERT(OldValue.Waiting || OldValue.Shared == 0);
     if (OldValue.Waiting && !OldValue.Waking)
         ExfTryToWakePushLock(PushLock);
+}
+
+/* Mirrors the FORCEINLINE ExConvertPushLockSharedToExclusive in ntos/include/internal/ex.h:1104 */
+static inline BOOLEAN ExConvertPushLockSharedToExclusive(PEX_PUSH_LOCK PushLock)
+{
+    EX_PUSH_LOCK OldValue;
+
+    OldValue.Value = EX_PUSH_LOCK_LOCK | EX_PUSH_LOCK_SHARE_INC;
+
+    if (ExpChangePushlock(PushLock, EX_PUSH_LOCK_LOCK, OldValue.Value) != OldValue.Ptr)
+        return FALSE;
+
+    ASSERT(PushLock->Locked);
+    return TRUE;
 }
