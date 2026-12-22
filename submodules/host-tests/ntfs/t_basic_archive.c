@@ -17,6 +17,7 @@ VOID FASTCALL ExfReleasePushLockExclusive(PEX_PUSH_LOCK PushLock) { }
 VOID FASTCALL IofCompleteRequest(PIRP Irp, CCHAR PriorityBoost) { }
 BOOLEAN NtfsVolumeIsReadOnly(PNtfsVolume DiskVolume) { return FALSE; }
 NTSTATUS NtfsRefreshDirectoryRecord(PVolumeContextBlock VolCB, PFileContextBlock FileCB) { return STATUS_SUCCESS; }
+VOID NtfsUsnPostChange(PVolumeContextBlock VolCB, PFileContextBlock FileCB, ULONG Reason, PNTFS_USN_LINK Link) { }
 NTSTATUS NtfsFileRecordSetAutomaticTimestampMask(NtfsFileRecord *FileRecord, UINT32 Fields) { return STATUS_SUCCESS; }
 
 NTSTATUS NtfsFileRecordSetBasicInformation(NtfsFileRecord *FileRecord, const NtfsFileBasicInformation *Information)
