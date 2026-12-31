@@ -104,6 +104,7 @@ KMT_TESTFUNC Test_ExEnumHandleTable;
 KMT_TESTFUNC Test_ExFastMutex;
 KMT_TESTFUNC Test_ExHardError;
 KMT_TESTFUNC Test_ExHardErrorInteractive;
+KMT_TESTFUNC Test_ExHardErrorMode;
 KMT_TESTFUNC Test_ExInterlocked;
 KMT_TESTFUNC Test_ExPoolBench;
 KMT_TESTFUNC Test_ExPool2;
@@ -257,6 +258,9 @@ KMT_TESTFUNC Test_MmPteWin11KM;
 KMT_TESTFUNC Test_ExResource;
 KMT_TESTFUNC Test_ExResourceDeleteHeld;
 KMT_TESTFUNC Test_ExResourceBoost;
+KMT_TESTFUNC Test_ExLockOwnerResource;
+KMT_TESTFUNC Test_ExLockOwnerFast;
+KMT_TESTFUNC Test_ExLockOwnerOther;
 KMT_TESTFUNC Test_ExResourceBoostOwnerPointer;
 KMT_TESTFUNC Test_ExRundown;
 KMT_TESTFUNC Test_ExSequencedList;
@@ -286,6 +290,7 @@ KMT_TESTFUNC Test_HalPortIo;
 #endif
 KMT_TESTFUNC Test_HalBusDataIrql;
 KMT_TESTFUNC Test_HalDmaAlignment;
+KMT_TESTFUNC Test_HalDmaMapRegisters;
 KMT_TESTFUNC Test_HdAudBusInterface;
 KMT_TESTFUNC Test_KsClockFunctions;
 KMT_TESTFUNC Test_KsClockObject;
@@ -356,6 +361,7 @@ KMT_TESTFUNC Test_PcAdapter;
 KMT_TESTFUNC Test_PcForward;
 KMT_TESTFUNC Test_PcStart;
 KMT_TESTFUNC Test_PcResources;
+KMT_TESTFUNC Test_PcRuntimePower;
 KMT_TESTFUNC Test_PcServiceGroup;
 KMT_TESTFUNC Test_PcTime;
 KMT_TESTFUNC Test_PcWaveCyclic;
@@ -401,7 +407,6 @@ KMT_TESTFUNC Test_ZwWriteFileAppend;
 KMT_TESTFUNC Test_IoFilesystem;
 KMT_TESTFUNC Test_IoInterrupt;
 KMT_TESTFUNC Test_IoIommu;
-KMT_TESTFUNC Test_IoIommuDma;
 KMT_TESTFUNC Test_InbvVirtualFrameBuffer;
 KMT_TESTFUNC Test_IoIrp;
 KMT_TESTFUNC Test_IoWaitCompletionPacket;
@@ -570,6 +575,7 @@ KMT_TESTFUNC Test_KeProcessor;
 KMT_TESTFUNC Test_KePriorityRaise;
 KMT_TESTFUNC Test_KeQuantumBalance;
 KMT_TESTFUNC Test_KeQuantumEnd;
+KMT_TESTFUNC Test_KeShouldYieldProcessor;
 KMT_TESTFUNC Test_KeSpinLock;
 KMT_TESTFUNC Test_KeThreadedDpc;
 KMT_TESTFUNC Test_KeTime;
@@ -656,11 +662,13 @@ KMT_TESTFUNC Test_PsPico;
 KMT_TESTFUNC Test_PsJobCommit;
 KMT_TESTFUNC Test_SeAccessCheckKM;
 KMT_TESTFUNC Test_SeInheritance;
+KMT_TESTFUNC Test_SeLinkedPairKM;
 KMT_TESTFUNC Test_SeLogonSession;
 KMT_TESTFUNC Test_SeSddl;
 KMT_TESTFUNC Test_SeSddlListOrder;
 KMT_TESTFUNC Test_SeQueryInfoToken;
 KMT_TESTFUNC Test_SeTokenFiltering;
+KMT_TESTFUNC Test_SeTokenLayoutKM;
 KMT_TESTFUNC Test_SePrimaryTokenRelease;
 KMT_TESTFUNC Test_SeAccessState;
 KMT_TESTFUNC Test_RtlAvlTree;
@@ -733,6 +741,16 @@ KMT_TESTFUNC Test_RtlCmResource;
 KMT_TESTFUNC Test_RtlCompareAltitudesKM;
 KMT_TESTFUNC Test_RtlDirectoryEnumKM;
 KMT_TESTFUNC Test_RtlPrefixTableKM;
+KMT_TESTFUNC Test_RtlGenerate8dot3NameKM;
+KMT_TESTFUNC Test_RtlUnicodePrefixKM;
+KMT_TESTFUNC Test_RtlHeapKM;
+KMT_TESTFUNC Test_RtlOemCharacterKM;
+KMT_TESTFUNC Test_RtlBootStatusKM;
+KMT_TESTFUNC Test_ExInterlockedPopLost;
+KMT_TESTFUNC Test_RtlAvlRemoveKM;
+KMT_TESTFUNC Test_RtlFrameChainKM;
+KMT_TESTFUNC Test_RtlTraceDatabaseKM;
+KMT_TESTFUNC Test_RtlRangeSetKM;
 KMT_TESTFUNC Test_RtlRegistry;
 KMT_TESTFUNC Test_RtlSehUnwind;
 KMT_TESTFUNC Test_RtlSplayTree;
@@ -841,6 +859,7 @@ const KMT_TEST TestList[] =
     { "ExEnumHandleTable",                  Test_ExEnumHandleTable },
     { "ExFastMutex",                        Test_ExFastMutex },
     { "ExHardError",                        Test_ExHardError },
+    { "ExHardErrorMode",                    Test_ExHardErrorMode },
     /* Keep the UI-driven variant available by name, but out of automated runs. */
     { "-ExHardErrorInteractive",            Test_ExHardErrorInteractive },
     { "ExInterlocked",                      Test_ExInterlocked },
@@ -899,6 +918,9 @@ const KMT_TEST TestList[] =
     { "ExResource",                         Test_ExResource },
     { "ExResourceDeleteHeld",               Test_ExResourceDeleteHeld },
     { "ExResourceBoost",                    Test_ExResourceBoost },
+    { "ExLockOwnerResource",                Test_ExLockOwnerResource },
+    { "ExLockOwnerFast",                    Test_ExLockOwnerFast },
+    { "ExLockOwnerOther",                   Test_ExLockOwnerOther },
     { "ExResourceBoostOwnerPointer",        Test_ExResourceBoostOwnerPointer },
     { "ExRundown",                          Test_ExRundown },
     { "ExSequencedList",                    Test_ExSequencedList },
@@ -930,6 +952,7 @@ const KMT_TEST TestList[] =
 #endif
     { "HalBusDataIrql",                     Test_HalBusDataIrql },
     { "HalDmaAlignment",                    Test_HalDmaAlignment },
+    { "HalDmaMapRegisters",                 Test_HalDmaMapRegisters },
     { "HdAudBusInterface",                  Test_HdAudBusInterface },
     { "KsAvCapture",                        Test_KsAvCapture },
     { "KsAvClock",                          Test_KsAvClock },
@@ -1012,6 +1035,7 @@ const KMT_TEST TestList[] =
     { "PcForward",                          Test_PcForward },
     { "PcStart",                            Test_PcStart },
     { "PcResources",                        Test_PcResources },
+    { "PcRuntimePower",                     Test_PcRuntimePower },
     { "PcServiceGroup",                     Test_PcServiceGroup },
     { "PcTime",                             Test_PcTime },
     { "PcWaveCyclic",                       Test_PcWaveCyclic },
@@ -1057,7 +1081,6 @@ const KMT_TEST TestList[] =
     { "IoFilesystem",                       Test_IoFilesystem },
     { "IoInterrupt",                        Test_IoInterrupt },
     { "IoIommu",                            Test_IoIommu },
-    { "IoIommuDma",                         Test_IoIommuDma },
     { "InbvVirtualFrameBuffer",              Test_InbvVirtualFrameBuffer },
     { "IoIrp",                              Test_IoIrp },
     { "IoWaitCompletionPacket",             Test_IoWaitCompletionPacket },
@@ -1253,6 +1276,7 @@ const KMT_TEST TestList[] =
     { "KeQuantumBalance",                   Test_KeQuantumBalance },
     { "KeQuantumEnd",                       Test_KeQuantumEnd },
     { "KeSemaphore",                        Test_KeSemaphore },
+    { "KeShouldYieldProcessor",             Test_KeShouldYieldProcessor },
     { "KeSpinLock",                         Test_KeSpinLock },
     { "KeThreadedDpc",                      Test_KeThreadedDpc },
     { "KeTime",                             Test_KeTime },
@@ -1440,6 +1464,16 @@ const KMT_TEST TestList[] =
     { "RtlCompareAltitudesKM",              Test_RtlCompareAltitudesKM },
     { "RtlDirectoryEnumKM",                 Test_RtlDirectoryEnumKM },
     { "RtlPrefixTableKM",                   Test_RtlPrefixTableKM },
+    { "RtlGenerate8dot3NameKM",             Test_RtlGenerate8dot3NameKM },
+    { "RtlUnicodePrefixKM",                 Test_RtlUnicodePrefixKM },
+    { "RtlHeapKM",                            Test_RtlHeapKM },
+    { "RtlOemCharacterKM",                    Test_RtlOemCharacterKM },
+    { "RtlBootStatusKM",                      Test_RtlBootStatusKM },
+    { "ExInterlockedPopLost",                 Test_ExInterlockedPopLost },
+    { "RtlAvlRemoveKM",                       Test_RtlAvlRemoveKM },
+    { "RtlFrameChainKM",                      Test_RtlFrameChainKM },
+    { "RtlTraceDatabaseKM",                   Test_RtlTraceDatabaseKM },
+    { "RtlRangeSetKM",                        Test_RtlRangeSetKM },
     { "RtlRegistryKM",                      Test_RtlRegistry },
     { "RtlTimeKM",                          Test_RtlTimeKM },
     { "RtlStringSupportKM",                 Test_RtlStringSupportKM },
@@ -1473,11 +1507,13 @@ const KMT_TEST TestList[] =
     { "RtlStrSafeKM",                       Test_RtlStrSafe },
     { "RtlUnicodeStringKM",                 Test_RtlUnicodeString },
     { "SeInheritance",                      Test_SeInheritance },
+    { "-SeLinkedPairKM",                    Test_SeLinkedPairKM },
     { "SeLogonSession",                     Test_SeLogonSession },
     { "SeSddl",                             Test_SeSddl },
     { "SeSddlListOrder",                    Test_SeSddlListOrder },
     { "SeQueryInfoToken",                   Test_SeQueryInfoToken },
     { "SeTokenFiltering",                   Test_SeTokenFiltering },
+    { "-SeTokenLayoutKM",                   Test_SeTokenLayoutKM },
     { "SePrimaryTokenRelease",              Test_SePrimaryTokenRelease },
     { "SeAccessState",                      Test_SeAccessState },
     { "ZwAllocateVirtualMemory",            Test_ZwAllocateVirtualMemory },

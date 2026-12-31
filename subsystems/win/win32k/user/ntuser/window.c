@@ -723,6 +723,10 @@ LRESULT co_UserFreeWindow(PWND Window,
       ExFreePoolWithTag(Children, USERTAG_WINDOWLIST);
    }
 
+   /* The window of an ended thread gets no WM_NCDESTROY */
+   if (Window->fnid == FNID_MENU)
+      MenuFreePopup(Window);
+
    UserClipboardFreeWindow(Window);
 
    DestroyTimersForWindow(ThreadData, Window);
@@ -1446,6 +1450,7 @@ co_IntSetParent(PWND Wnd, PWND WndNewParent)
    IntLinkHwnd(Wnd,
                ((0 == (Wnd->ExStyle & WS_EX_TOPMOST) &&
                UserIsDesktopWindow(WndNewParent)) ? HWND_TOP : HWND_TOPMOST));
+   IntCompositionOnParentChange(Wnd);
 
    if ( WndNewParent == co_GetDesktopWindow(Wnd) &&
        !(Wnd->style & WS_CLIPSIBLINGS) )
@@ -2166,7 +2171,8 @@ PWND FASTCALL IntCreateWindow(CREATESTRUCTW* Cs,
                               PWND OwnerWindow,
                               PVOID acbiBuffer,
                               PDESKTOP pdeskCreated,
-                              DWORD dwVer )
+                              DWORD dwVer,
+                              PUSER_REFERENCE_ENTRY CreationRef )
 {
    PWND pWnd = NULL;
    HWND hWnd;
@@ -2229,7 +2235,14 @@ PWND FASTCALL IntCreateWindow(CREATESTRUCTW* Cs,
 
    if (!pWnd)
    {
-      goto AllocError;
+      return NULL;
+   }
+
+   /* A thread that ends inside a creation callout releases the co-reference in its cleanup */
+   if (CreationRef)
+   {
+      UserRefObjectCo(pWnd, CreationRef);
+      UserDereferenceObject(pWnd);
    }
 
    TRACE("Created window object with handle %p\n", hWnd);
@@ -2403,25 +2416,6 @@ PWND FASTCALL IntCreateWindow(CREATESTRUCTW* Cs,
       }
    }
 
-   /* BugBoy Comments: if the window being created is a edit control, ATOM 0xCxxx,
-      then my testing shows that windows (2k and XP) creates a CallProc for it immediately
-      Dont understand why it does this. */
-   if (Class->atomClassName == gpsi->atomSysClass[ICLS_EDIT])
-   {
-      PCALLPROCDATA CallProc;
-      CallProc = CreateCallProc(pWnd->head.rpdesk, pWnd->lpfnWndProc, pWnd->Unicode , pWnd->head.pti->ppi);
-
-      if (!CallProc)
-      {
-         EngSetLastError(ERROR_NOT_ENOUGH_MEMORY);
-         ERR("Warning: Unable to create CallProc for edit control. Control may not operate correctly! hwnd %p\n", hWnd);
-      }
-      else
-      {
-         UserAddCallProcToClass(pWnd->pcls, CallProc);
-      }
-   }
-
    if (!(pWnd->style & (WS_CHILD | WS_POPUP)))
       pWnd->state |= WNDS_SENDSIZEMOVEMSGS;
 
@@ -2471,13 +2465,14 @@ PWND FASTCALL IntCreateWindow(CREATESTRUCTW* Cs,
        {
           pWnd->ExStyle |= WS_EX_TOPMOST;
        }
-       if ( pWnd->spwndOwner &&
-            Class->atomClassName != gpsi->atomSysClass[ICLS_IME] &&
-            pti != pWnd->spwndOwner->head.pti)
-       {
-          //ERR("CreateWindow Owner in.\n");
-          UserAttachThreadInput(pti, pWnd->spwndOwner->head.pti, TRUE);
-       }
+   }
+
+   if (pWnd->spwndOwner &&
+       Class->atomClassName != gpsi->atomSysClass[ICLS_IME] &&
+       pti != pWnd->spwndOwner->head.pti)
+   {
+      //ERR("CreateWindow Owner in.\n");
+      UserAttachThreadInput(pti, pWnd->spwndOwner->head.pti, TRUE);
    }
 
    /* Insert the window into the thread's window list. */
@@ -2495,12 +2490,14 @@ PWND FASTCALL IntCreateWindow(CREATESTRUCTW* Cs,
 
    return pWnd;
 
-AllocError:
-   ERR("IntCreateWindow Allocation Error.\n");
-   SetLastNtError(STATUS_INSUFFICIENT_RESOURCES);
 Error:
    if(pWnd)
-      UserDereferenceObject(pWnd);
+   {
+      if (CreationRef)
+         UserDerefObjectCo(pWnd);
+      else
+         UserDereferenceObject(pWnd);
+   }
    return NULL;
 }
 
@@ -2646,6 +2643,9 @@ co_UserCreateWindowEx(CREATESTRUCTW* Cs,
        IntFixWindowCoordinates(Cs, ParentWindow, &dwShowMode);
    }
 
+   /* The window keeps its handle reference and one co-reference on the creating thread */
+   ObDereferenceObject(WinSta);
+
    /* Allocate and initialize the new window */
    Window = IntCreateWindow(Cs,
                             WindowName,
@@ -2654,7 +2654,8 @@ co_UserCreateWindowEx(CREATESTRUCTW* Cs,
                             OwnerWindow,
                             acbiBuffer,
                             NULL,
-                            dwVer );
+                            dwVer,
+                            &Ref );
    if(!Window)
    {
        ERR("IntCreateWindow(%wZ) failed\n", ClassName);
@@ -2663,10 +2664,6 @@ co_UserCreateWindowEx(CREATESTRUCTW* Cs,
 
    hWnd = UserHMGetHandle(Window);
    hwndInsertAfter = HWND_TOP;
-
-   UserRefObjectCo(Window, &Ref);
-   UserDereferenceObject(Window);
-   ObDereferenceObject(WinSta);
 
    /* NCCREATE, WM_NCCALCSIZE and Hooks need the original values */
    Cs->lpszName = (LPCWSTR) WindowName;
@@ -3710,7 +3707,6 @@ NtUserFindWindowEx(HWND hwndParent,
                if (!IntGetAtomFromStringOrAtom(&ClassName,
                                                &ClassAtom))
                {
-                   EngSetLastError(ERROR_CANNOT_FIND_WND_CLASS);
                    _SEH2_LEAVE;
                }
            }
@@ -5587,8 +5583,7 @@ UserCaptureAffinityRegion(
     pdc = DC_LockDc(hdcSrc);
     if (pdc == NULL)
         return NULL;
-    Screen = pdc->dctype == DCTYPE_DIRECT && pdc->ppdev != NULL &&
-             pdc->dclevel.pSurface != NULL && pdc->dclevel.pSurface == pdc->ppdev->pSurface;
+    Screen = DC_bIsScreen(pdc);
     Direct = (pdc->dctype == DCTYPE_DIRECT);
     DC_UnlockDc(pdc);
     if (!Screen)

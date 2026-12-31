@@ -60,6 +60,56 @@ MmQuerySystemCommitCharge(
     return Committed;
 }
 
+NTSTATUS
+NTAPI
+MmSetMemoryListInformation(
+    _In_ ULONG Command,
+    _In_ KPROCESSOR_MODE PreviousMode)
+{
+    enum
+    {
+        MemoryEmptyWorkingSets = 2,
+        MemoryFlushModifiedList = 3,
+        MemoryPurgeStandbyList = 4,
+        MemoryPurgeLowPriorityStandbyList = 5
+    };
+
+    PAGED_CODE();
+    ASSERT(PreviousMode == UserMode || PreviousMode == KernelMode);
+
+    if (Command > MemoryPurgeLowPriorityStandbyList)
+        return STATUS_INVALID_PARAMETER;
+
+    if (Command != MemoryFlushModifiedList && !SeSinglePrivilegeCheck(SeProfileSingleProcessPrivilege, PreviousMode))
+        return STATUS_PRIVILEGE_NOT_HELD;
+
+    switch (Command)
+    {
+        case MemoryEmptyWorkingSets:
+            MiEmptyWorkingSets(&MiProcessManager);
+            break;
+
+        case MemoryFlushModifiedList:
+        {
+            ULONG64 Pages = MiPfnListCount(&MiSystem.Pfn, MiPageModified);
+
+            MiWriteModifiedPages(&MiSystem, (ULONG)min(Pages, MAXULONG));
+            break;
+        }
+
+        case MemoryPurgeStandbyList:
+        case MemoryPurgeLowPriorityStandbyList:
+            MiPfnPurgeStandby(&MiSystem.Pfn);
+            break;
+
+        default:
+            /* TODO: Support the two memory list capture commands. */
+            return STATUS_NOT_IMPLEMENTED;
+    }
+
+    return STATUS_SUCCESS;
+}
+
 VOID
 NTAPI
 MmQueryPageListCounts(
@@ -200,6 +250,22 @@ MmUpdateProcessCounters(
     _Inout_ PEPROCESS Process)
 {
     MiSyncProcessCounters(Process);
+}
+
+VOID
+NTAPI
+MmQueryProcessVirtualSize(
+    _In_ PEPROCESS Process,
+    _Out_ PSIZE_T VirtualSize,
+    _Out_ PSIZE_T PeakVirtualSize)
+{
+    PMI_PROCESS Native = MI_PROCESS_OF(Process);
+    ULONG64 Size = 0, Peak = 0;
+
+    if (Native != NULL)
+        MiProcessQueryVirtualSize(Native, &Size, &Peak);
+    *VirtualSize = (SIZE_T)Size;
+    *PeakVirtualSize = (SIZE_T)Peak;
 }
 
 static
@@ -581,13 +647,6 @@ MiAllocateVirtualMemoryNt(
         if ((Type & MI_MEM_COMMIT) && (Protect & PAGE_GUARD))
             MiShrinkUserStackToGuard(Target.Process, Base, Size);
 
-        if ((Type & MI_MEM_RESERVE) && !(Type & MI_MEM_REPLACE_PLACEHOLDER))
-        {
-            Target.Process->VirtualSize += (SIZE_T)Size;
-            if (Target.Process->VirtualSize > Target.Process->PeakVirtualSize)
-                Target.Process->PeakVirtualSize = Target.Process->VirtualSize;
-        }
-
         MiSyncProcessCounters(Target.Process);
     }
 
@@ -833,12 +892,7 @@ NtFreeVirtualMemory(
                                  MI_MEM_RELEASE);
 
     if (NT_SUCCESS(Status))
-    {
-        if (FreeType == MEM_RELEASE)
-            Target.Process->VirtualSize -= min(Target.Process->VirtualSize, (SIZE_T)Size);
-
         MiSyncProcessCounters(Target.Process);
-    }
 
     MiReleaseTargetProcess(&Target);
 
@@ -1920,6 +1974,13 @@ MiReadWriteVirtualMemory(
                                              PreviousMode, &Done);
             }
 
+            /* A process that has ended has nothing mapped any more */
+            if (Status == STATUS_PROCESS_IS_TERMINATING)
+            {
+                ASSERT(Done == 0);
+                Status = STATUS_PARTIAL_COPY;
+            }
+
             ObDereferenceObject(Process);
         }
     }
@@ -1965,6 +2026,57 @@ NtWriteVirtualMemory(
                                     NumberOfBytesWritten, TRUE);
 }
 
+static
+NTSTATUS
+MiSweepCode(
+    _In_opt_ PVOID BaseAddress,
+    _In_ SIZE_T FlushSize)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    _SEH2_TRY
+    {
+        KeSweepICache(BaseAddress, FlushSize);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+    return Status;
+}
+
+/* Region by region, so that a hole does not keep the code behind it from being swept */
+static
+NTSTATUS
+MiSweepAccessibleCode(
+    _In_ PEPROCESS Process,
+    _In_ PVOID BaseAddress,
+    _In_ SIZE_T FlushSize)
+{
+    ULONG_PTR Address = (ULONG_PTR)BaseAddress, End = Address + FlushSize, Next;
+    MEMORY_BASIC_INFORMATION Basic;
+    NTSTATUS Status;
+
+    ASSERT(Process == PsGetCurrentProcess());
+    ASSERT(End > Address);
+    for (; Address < End; Address = Next)
+    {
+        Status = MiQueryBasicInformation(Process, (PVOID)Address, &Basic);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        ASSERT(Basic.RegionSize != 0);
+        Next = min((ULONG_PTR)Basic.BaseAddress + Basic.RegionSize, End);
+        ASSERT(Next > Address);
+        if (Basic.State != MEM_COMMIT)
+            continue;
+        Status = MiSweepCode((PVOID)Address, Next - Address);
+        if (!NT_SUCCESS(Status) && Status != STATUS_ACCESS_VIOLATION)
+            return Status;
+    }
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS
 NTAPI
 NtFlushInstructionCache(
@@ -1990,19 +2102,16 @@ NtFlushInstructionCache(
         }
     }
 
+    /* No code is cached for memory that is not mapped, so there is nothing to flush */
     Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_VM_WRITE, &Target);
+    if (Status == STATUS_PROCESS_IS_TERMINATING)
+        return STATUS_SUCCESS;
     if (!NT_SUCCESS(Status))
         return Status;
 
-    _SEH2_TRY
-    {
-        KeSweepICache(BaseAddress, FlushSize);
-    }
-    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
-    {
-        Status = _SEH2_GetExceptionCode();
-    }
-    _SEH2_END;
+    Status = MiSweepCode(BaseAddress, FlushSize);
+    if (Status == STATUS_ACCESS_VIOLATION && BaseAddress <= MmHighestUserAddress)
+        Status = MiSweepAccessibleCode(Target.Process, BaseAddress, FlushSize);
 
     MiReleaseTargetProcess(&Target);
     return Status;
